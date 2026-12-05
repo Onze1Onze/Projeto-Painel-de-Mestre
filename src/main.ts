@@ -234,7 +234,8 @@ function parseAgent(rows: string[][]): AgentSheet {
   skills.sort((a, b) => b.value - a.value);
 
   const resourceValueRow = resourceHeaderRow + 1;
-  const combatValueRow = combatHeaderRow + 1;
+  // Row 15 contains the skill list; combat values are on row 16.
+  const combatValueRow = combatHeaderRow + 2;
   const classRow = findRowIndex(rows, [["H", "CLASSE:"]], "classe");
   const rank = valueInRow(rows[identityRow], "P");
   const nex = valueInRow(rows[nexRow + 1], "T");
