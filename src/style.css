@@ -50,7 +50,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .list-heading { display: flex; justify-content: space-between; align-items: center; margin: 1px 1px 10px; color: var(--muted); font-size: 9px; line-height: 1.4; letter-spacing: .14em; font-weight: 700; }
 .list-heading span:last-child { color: var(--faint); font-weight: 500; letter-spacing: .02em; }
 .agent-list { display: flex; flex-direction: column; gap: 7px; }
-.agent-card { position: relative; display: grid; grid-template-columns: 40px minmax(130px, .9fr) minmax(245px, 1.45fr) 58px; align-items: center; gap: 14px; width: 100%; min-width: 0; min-height: 88px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease; animation: appear .22s ease both; }
+.agent-card { position: relative; display: grid; grid-template-columns: 40px minmax(125px, .85fr) minmax(215px, 1.2fr) minmax(175px, 1fr) 58px; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 88px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease; animation: appear .22s ease both; }
 .agent-card:hover { border-color: #66615a; background: #24282b; transform: translateY(-1px); }
 .agent-card.selected { border-color: var(--accent); }
 .avatar { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 1px solid rgba(200,161,107,.35); background: rgba(200,161,107,.08); color: var(--accent); font-size: 16px; font-weight: 650; }
@@ -61,6 +61,10 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .card-meta { margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
 .card-meta span { color: var(--faint); padding: 0 3px; }
 .card-resources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; min-width: 0; margin-top: 0; }
+.card-attributes { display: flex; align-items: center; justify-content: space-around; gap: 9px; min-width: 0; }
+.card-attribute { display: flex; min-width: 22px; flex-direction: column; align-items: center; gap: 4px; }
+.card-attribute span { color: var(--muted); font-size: 8px; font-weight: 750; letter-spacing: .05em; }
+.card-attribute strong { color: var(--text); font-size: 14px; font-weight: 700; }
 .resource { min-width: 0; }
 .resource-top { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; color: var(--muted); font-size: 9px; line-height: 1.3; }
 .resource-top strong { color: var(--text); font-size: 10px; font-weight: 650; white-space: nowrap; }
@@ -87,6 +91,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .empty-state p { max-width: 250px; margin: 7px 0 17px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .app-footer { height: 31px; min-height: 31px; display: flex; align-items: center; gap: 7px; padding: 0 18px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 9px; }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #78a184; box-shadow: 0 0 0 3px rgba(120,161,132,.11); }
+.live-dot.loading { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.live-dot.error { background: var(--hp); box-shadow: 0 0 0 3px rgba(190,109,102,.12); }
 .footer-count { margin-left: auto; color: var(--faint); }
 
 .detail-view { padding: 14px 18px 17px; animation: appear .2s ease both; }
@@ -138,10 +144,11 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   .app-header { padding: 0 12px; }
   .list-view, .detail-view { padding-left: 12px; padding-right: 12px; }
   .agent-card { grid-template-columns: 32px minmax(0, 1fr) 50px; gap: 8px; padding: 10px; }
-  .agent-card .avatar { grid-column: 1; grid-row: 1 / span 2; width: 32px; height: 32px; }
+  .agent-card .avatar { grid-column: 1; grid-row: 1 / span 3; width: 32px; height: 32px; }
   .agent-card .card-main { grid-column: 2; grid-row: 1; }
   .agent-card .card-actions { grid-column: 3; grid-row: 1; flex-direction: row; }
   .agent-card .card-resources { grid-column: 2 / 4; grid-row: 2; gap: 7px; }
+  .agent-card .card-attributes { grid-column: 2 / 4; grid-row: 3; justify-content: space-between; padding: 2px 3px 0; }
   .resource-top { font-size: 8px; }
   .resource-top strong { font-size: 9px; }
   .detail-grid { grid-template-columns: 1fr; }
