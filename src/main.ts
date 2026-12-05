@@ -64,6 +64,13 @@ function clean(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
+function extractGid(url: URL): string | undefined {
+  const queryGid = url.searchParams.get("gid");
+  if (queryGid && /^\d+$/.test(queryGid)) return queryGid;
+  const hashGid = url.hash.match(/(?:^#|[?&])gid=(\d+)/i)?.[1];
+  return hashGid;
+}
+
 function parseSheetLink(raw: string): SheetLink {
   let url: URL;
   try {
@@ -71,17 +78,16 @@ function parseSheetLink(raw: string): SheetLink {
   } catch {
     throw new Error("Cole um link válido do Google Sheets.");
   }
-  if (url.hostname !== "docs.google.com" || !url.pathname.includes("/spreadsheets/d/")) {
+  if (url.hostname !== "docs.google.com" || !url.pathname.includes("/spreadsheets/")) {
     throw new Error("Use o link de uma planilha do Google Sheets.");
   }
-  const match = url.pathname.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  const match = url.pathname.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/i);
   if (!match?.[1]) throw new Error("Não consegui identificar essa planilha.");
-  const gid = url.searchParams.get("gid") ?? undefined;
   return {
     id: makeId(),
     url: url.toString(),
     spreadsheetId: match[1],
-    gid,
+    gid: extractGid(url),
     addedAt: Date.now(),
   };
 }
@@ -96,8 +102,10 @@ function parseCsv(input: string): string[][] {
   let row: string[] = [];
   let cell = "";
   let quoted = false;
+
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i];
+
     if (char === '"') {
       if (quoted && input[i + 1] === '"') {
         cell += '"';
@@ -110,18 +118,23 @@ function parseCsv(input: string): string[][] {
       cell = "";
     } else if ((char === "\n" || char === "\r") && !quoted) {
       if (char === "\r" && input[i + 1] === "\n") i += 1;
+
+      // Preserve every row, including a row containing only empty cells.
+      // Removing blank rows shifts all subsequent A1 coordinates.
       row.push(cell);
-      if (row.some((item) => item.length > 0)) rows.push(row);
+      rows.push(row);
       row = [];
       cell = "";
     } else {
       cell += char;
     }
   }
+
   if (cell.length || row.length) {
     row.push(cell);
-    if (row.some((item) => item.length > 0)) rows.push(row);
+    rows.push(row);
   }
+
   return rows;
 }
 
@@ -140,9 +153,17 @@ function cell(rows: string[][], address: string): string {
 }
 
 function numberCell(rows: string[][], address: string): number {
-  const value = cell(rows, address).replace(/\s/g, "").replace(",", ".");
-  const parsed = Number.parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+  const raw = cell(rows, address);
+  if (!raw) return 0;
+  if (raw.startsWith("#")) {
+    throw new Error("A célula " + address + " retornou " + raw + ". Verifique a fórmula na planilha.");
+  }
+  const normalized = raw.replace(/\s/g, "").replace(",", ".");
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed)) {
+    throw new Error("A célula " + address + " contém um valor não numérico: " + raw);
+  }
+  return parsed;
 }
 
 function displayNumber(value: number): string {
@@ -193,20 +214,131 @@ function parseAgent(rows: string[][]): AgentSheet {
   };
 }
 
+function resolvedGid(link: SheetLink): string | undefined {
+  if (link.gid) return link.gid;
+  try {
+    return extractGid(new URL(link.url));
+  } catch {
+    return undefined;
+  }
+}
+
+function sheetUrl(link: SheetLink, output: string): string {
+  const url = new URL(
+    "https://docs.google.com/spreadsheets/d/" +
+    encodeURIComponent(link.spreadsheetId) +
+    "/gviz/tq"
+  );
+  url.searchParams.set("tqx", output);
+  url.searchParams.set("headers", "0");
+  url.searchParams.set("range", "A1:AH40");
+
+  const gid = resolvedGid(link);
+  if (gid) url.searchParams.set("gid", gid);
+  else url.searchParams.set("sheet", DEFAULT_AGENT_TAB);
+
+  return url.toString();
+}
+
 function csvUrl(link: SheetLink): string {
-  const base = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(link.spreadsheetId)}/gviz/tq?tqx=out:csv`;
-  if (link.gid) return `${base}&gid=${encodeURIComponent(link.gid)}`;
-  return `${base}&sheet=${encodeURIComponent(DEFAULT_AGENT_TAB)}`;
+  return sheetUrl(link, "out:csv");
+}
+
+type GvizPayload = {
+  status?: string;
+  errors?: Array<{ reason?: string; message?: string; detailed_message?: string }>;
+  table?: {
+    rows?: Array<{ c?: Array<{ v?: unknown; f?: string } | null> | null> | null>;
+  };
+};
+
+function rowsFromGviz(payload: GvizPayload): string[][] {
+  if (payload.status && payload.status !== "ok") {
+    const detail = payload.errors?.[0]?.detailed_message ||
+      payload.errors?.[0]?.message ||
+      payload.errors?.[0]?.reason ||
+      "O Google Visualization rejeitou a consulta.";
+    throw new Error(detail);
+  }
+  if (!payload.table || !Array.isArray(payload.table.rows)) {
+    throw new Error("O Google não retornou a tabela da aba solicitada.");
+  }
+
+  return payload.table.rows.map((row) =>
+    Array.from({ length: 34 }, (_, column) => {
+      const value = row?.c?.[column];
+      if (!value) return "";
+      const display = value.f !== undefined && value.f !== null ? value.f : value.v;
+      return display === undefined || display === null ? "" : String(display);
+    })
+  );
+}
+
+async function fetchGvizJsonp(link: SheetLink): Promise<string[][]> {
+  return new Promise((resolve, reject) => {
+    const callbackName = "__painelMestreGviz_" +
+      makeId().replace(/[^a-zA-Z0-9_$]/g, "");
+    const callbackHost = window as unknown as Record<string, unknown>;
+    const script = document.createElement("script");
+    let timeoutId = 0;
+
+    const cleanup = () => {
+      window.clearTimeout(timeoutId);
+      script.remove();
+      delete callbackHost[callbackName];
+    };
+
+    callbackHost[callbackName] = (payload: GvizPayload) => {
+      cleanup();
+      try {
+        resolve(rowsFromGviz(payload));
+      } catch (error) {
+        reject(error);
+      }
+    };
+
+    script.onerror = () => {
+      cleanup();
+      reject(new Error("O Google bloqueou a consulta alternativa da planilha."));
+    };
+
+    timeoutId = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Tempo esgotado ao consultar a planilha pelo Google Visualization."));
+    }, 12000);
+
+    script.src = sheetUrl(link, "out:json;responseHandler:" + callbackName);
+    document.head.appendChild(script);
+  });
 }
 
 async function fetchAgent(link: SheetLink): Promise<AgentSheet> {
-  const response = await fetch(csvUrl(link), { cache: "no-store" });
-  if (!response.ok) throw new Error(`O Google Sheets respondeu com o erro ${response.status}.`);
-  const csv = await response.text();
-  if (!csv || csv.includes("accounts.google.com") || csv.trimStart().startsWith("<!DOCTYPE")) {
-    throw new Error("A planilha não está pública para leitura. Ative: Compartilhar → Acesso geral → Qualquer pessoa com o link → Leitor.");
+  let csvFailure: unknown;
+
+  try {
+    const response = await fetch(csvUrl(link), { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error("O Google Sheets respondeu com o erro HTTP " + response.status + ".");
+    }
+
+    const csv = await response.text();
+    if (!csv || csv.includes("accounts.google.com") || csv.trimStart().startsWith("<!DOCTYPE")) {
+      throw new Error("A planilha não está pública para leitura. Ative: Compartilhar → Acesso geral → Qualquer pessoa com o link → Leitor.");
+    }
+
+    return parseAgent(parseCsv(csv));
+  } catch (error) {
+    csvFailure = error;
   }
-  return parseAgent(parseCsv(csv));
+
+  try {
+    // JSONP is a CORS-independent fallback for the Owlbear extension frame.
+    return parseAgent(await fetchGvizJsonp(link));
+  } catch (jsonError) {
+    const first = csvFailure instanceof Error ? csvFailure.message : "falha na exportação CSV";
+    const second = jsonError instanceof Error ? jsonError.message : "falha na consulta alternativa";
+    throw new Error("Leitura CSV: " + first + " | Leitura alternativa: " + second);
+  }
 }
 
 async function getStoredLinks(): Promise<SheetLink[]> {
@@ -309,17 +441,20 @@ function badge(value: string): string {
 function renderCard(state: SheetState): string {
   const data = state.data;
   const initials = data?.name?.trim().slice(0, 1).toLocaleUpperCase("pt-BR") || "?";
-  const summary = data
-    ? `<div class="card-meta">${escapeHtml(data.className)} <span>·</span> ${escapeHtml(data.origin)}</div>
-       <div class="card-resources">${resourceBar("PV", data.resources.hp, "hp")}${resourceBar("SAN", data.resources.san, "san")}${resourceBar("PE", data.resources.pe, "pe")}</div>`
-    : `<div class="card-meta">${state.loading ? "Lendo ficha…" : escapeHtml(state.error || "Aguardando dados")}</div>`;
+  const identity = data
+    ? `<div class="card-heading"><h3>${escapeHtml(data.name)}</h3>${badge(data.nex)}</div>
+       <div class="card-meta">${escapeHtml(data.className)} <span>·</span> ${escapeHtml(data.origin)}</div>`
+    : `<div class="card-heading"><h3>${state.loading ? "Carregando agente…" : "Ficha não carregada"}</h3></div>
+       <div class="card-meta">${escapeHtml(state.error || "Aguardando dados da planilha")}</div>`;
+  const resources = data
+    ? `<div class="card-resources">${resourceBar("PV", data.resources.hp, "hp")}${resourceBar("SAN", data.resources.san, "san")}${resourceBar("PE", data.resources.pe, "pe")}</div>`
+    : "";
+
   return `
-    <article class="agent-card ${selectedId === state.link.id ? "selected" : ""}" data-open="${escapeHtml(state.link.id)}" tabindex="0" role="button" aria-label="Abrir ficha ${escapeHtml(data?.name || "")}">
+    <article class="agent-card ${selectedId === state.link.id ? "selected" : ""}" data-open="${escapeHtml(state.link.id)}" tabindex="0" role="button" aria-label="Abrir ficha ${escapeHtml(data?.name || "do agente")}">
       <div class="avatar">${escapeHtml(initials)}</div>
-      <div class="card-main">
-        <div class="card-heading"><h3>${escapeHtml(data?.name || "Nova ficha")}</h3>${data ? badge(data.nex) : ""}</div>
-        ${summary}
-      </div>
+      <div class="card-main">${identity}</div>
+      ${resources}
       <div class="card-actions">
         <button class="icon-button refresh-button" data-refresh="${escapeHtml(state.link.id)}" title="Atualizar ficha" aria-label="Atualizar ficha"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6.1 6.1 0 0 0-10.6-2L4 7.5M4 4.5v3h3M4 12a6.1 6.1 0 0 0 10.6 2L16 12.5m0 3v-3h-3"/></svg></button>
         <button class="icon-button remove-button" data-remove="${escapeHtml(state.link.id)}" title="Remover ficha" aria-label="Remover ficha"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
