@@ -50,17 +50,17 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .list-heading { display: flex; justify-content: space-between; align-items: center; margin: 1px 1px 10px; color: var(--muted); font-size: 9px; line-height: 1.4; letter-spacing: .14em; font-weight: 700; }
 .list-heading span:last-child { color: var(--faint); font-weight: 500; letter-spacing: .02em; }
 .agent-list { display: flex; flex-direction: column; gap: 7px; }
-.agent-card { position: relative; display: flex; align-items: flex-start; gap: 11px; min-width: 0; padding: 12px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease; animation: appear .22s ease both; }
+.agent-card { position: relative; display: grid; grid-template-columns: 40px minmax(130px, .9fr) minmax(245px, 1.45fr) 58px; align-items: center; gap: 14px; width: 100%; min-width: 0; min-height: 88px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease; animation: appear .22s ease both; }
 .agent-card:hover { border-color: #66615a; background: #24282b; transform: translateY(-1px); }
 .agent-card.selected { border-color: var(--accent); }
 .avatar { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 1px solid rgba(200,161,107,.35); background: rgba(200,161,107,.08); color: var(--accent); font-size: 16px; font-weight: 650; }
-.card-main { flex: 1; min-width: 0; }
+.card-main { min-width: 0; }
 .card-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .card-heading h3 { margin: 0; max-width: 100%; overflow: hidden; color: var(--text); font-size: 13px; line-height: 1.35; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .tag { display: inline-flex; flex: 0 0 auto; align-items: center; min-height: 18px; padding: 1px 6px; border: 1px solid rgba(200,161,107,.35); color: var(--accent); font-size: 9px; font-weight: 700; line-height: 1; }
 .card-meta { margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
 .card-meta span { color: var(--faint); padding: 0 3px; }
-.card-resources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; margin-top: 11px; }
+.card-resources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; min-width: 0; margin-top: 0; }
 .resource { min-width: 0; }
 .resource-top { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; color: var(--muted); font-size: 9px; line-height: 1.3; }
 .resource-top strong { color: var(--text); font-size: 10px; font-weight: 650; white-space: nowrap; }
@@ -70,7 +70,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .hp .bar span { background: var(--hp); }
 .san .bar span { background: var(--san); }
 .pe .bar span { background: var(--pe); }
-.card-actions { display: flex; flex: 0 0 auto; flex-direction: column; gap: 2px; margin: -4px -5px 0 0; }
+.card-actions { display: flex; flex: 0 0 auto; flex-direction: row; align-items: center; justify-content: flex-end; gap: 3px; margin: 0; }
 .card-actions .icon-button { width: 25px; height: 25px; }
 .card-actions .icon-button svg { width: 14px; height: 14px; }
 .remove-button:hover { color: #d98b83; }
@@ -137,9 +137,11 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 @media (max-width: 480px) {
   .app-header { padding: 0 12px; }
   .list-view, .detail-view { padding-left: 12px; padding-right: 12px; }
-  .agent-card { gap: 8px; padding: 10px; }
-  .avatar { width: 32px; height: 32px; flex-basis: 32px; }
-  .card-resources { gap: 7px; }
+  .agent-card { grid-template-columns: 32px minmax(0, 1fr) 50px; gap: 8px; padding: 10px; }
+  .agent-card .avatar { grid-column: 1; grid-row: 1 / span 2; width: 32px; height: 32px; }
+  .agent-card .card-main { grid-column: 2; grid-row: 1; }
+  .agent-card .card-actions { grid-column: 3; grid-row: 1; flex-direction: row; }
+  .agent-card .card-resources { grid-column: 2 / 4; grid-row: 2; gap: 7px; }
   .resource-top { font-size: 8px; }
   .resource-top strong { font-size: 9px; }
   .detail-grid { grid-template-columns: 1fr; }
