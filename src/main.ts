@@ -248,7 +248,7 @@ type GvizPayload = {
   status?: string;
   errors?: Array<{ reason?: string; message?: string; detailed_message?: string }>;
   table?: {
-    rows?: Array<{ c?: Array<{ v?: unknown; f?: string } | null> | null> | null>;
+    rows?: Array<{ c?: Array<{ v?: unknown; f?: string } | null> | null } | null>;
   };
 };
 
