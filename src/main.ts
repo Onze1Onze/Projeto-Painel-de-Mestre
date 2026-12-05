@@ -144,24 +144,43 @@ function columnIndex(column: string): number {
   return result - 1;
 }
 
-function cell(rows: string[][], address: string): string {
-  const match = address.match(/^([A-Z]+)(\d+)$/i);
-  if (!match) return "";
-  const row = Number(match[2]) - 1;
-  const col = columnIndex(match[1]);
-  return clean(rows[row]?.[col] ?? "");
+function valueInRow(row: string[] | undefined, column: string): string {
+  if (!row) return "";
+  return clean(row[columnIndex(column)] ?? "");
 }
 
-function numberCell(rows: string[][], address: string): number {
-  const raw = cell(rows, address);
+function findRowIndex(
+  rows: string[][],
+  requiredCells: Array<[string, string]>,
+  description: string
+): number {
+  const index = rows.findIndex((row) =>
+    requiredCells.every(([column, expected]) =>
+      valueInRow(row, column).toLocaleUpperCase("pt-BR") === expected.toLocaleUpperCase("pt-BR")
+    )
+  );
+  if (index < 0) {
+    throw new Error("Não consegui localizar o bloco \"" + description + "\" na aba Informações de Agente. Confira se o link aponta para a aba correta.");
+  }
+  return index;
+}
+
+function numberInRow(
+  rows: string[][],
+  rowIndex: number,
+  column: string,
+  sourceCell: string,
+  fieldName: string
+): number {
+  const raw = valueInRow(rows[rowIndex], column);
   if (!raw) return 0;
   if (raw.startsWith("#")) {
-    throw new Error("A célula " + address + " retornou " + raw + ". Verifique a fórmula na planilha.");
+    throw new Error(fieldName + " (" + sourceCell + ") retornou " + raw + ". Verifique a fórmula na planilha.");
   }
   const normalized = raw.replace(/\s/g, "").replace(",", ".");
   const parsed = Number(normalized);
   if (!Number.isFinite(parsed)) {
-    throw new Error("A célula " + address + " contém um valor não numérico: " + raw);
+    throw new Error(fieldName + " (" + sourceCell + ") deveria ser numérico, mas a leitura encontrou \"" + raw + "\". A posição retornada pela planilha não corresponde à célula esperada.");
   }
   return parsed;
 }
@@ -171,43 +190,91 @@ function displayNumber(value: number): string {
 }
 
 function parseAgent(rows: string[][]): AgentSheet {
-  const name = cell(rows, "D3");
-  if (!name) throw new Error("Não encontrei o nome do agente na célula D3. Confira se o link aponta para a aba Informações de Agente.");
+  // GViz/CSV can omit completely empty spreadsheet rows. Never equate
+  // the returned array index with the original A1 row number.
+  const identityRow = findRowIndex(rows, [["A", "NOME:"]], "identificação do agente");
+  const originRow = findRowIndex(rows, [["A", "ORIGEM:"]], "origem e trilha");
+  const nexRow = findRowIndex(rows, [["T", "NEX"]], "NEX");
+  const pmRow = findRowIndex(rows, [["V", "PM"]], "PM");
+  const ppRow = findRowIndex(rows, [["V", "PP"]], "PP");
+  const resourceHeaderRow = findRowIndex(
+    rows,
+    [["F", "ATUAL"], ["M", "ATUAL"], ["T", "ATUAL"]],
+    "recursos (PV, SAN e PE)"
+  );
+  const combatHeaderRow = findRowIndex(
+    rows,
+    [["F", "DEFESA"], ["J", "ESQUIVA"], ["L", "BLOQUEIO"]],
+    "defesa, esquiva e bloqueio"
+  );
+  const skillsHeaderRow = findRowIndex(rows, [["AA", "Nomes"], ["AC", "Atributos"]], "perícias");
+
+  const name = valueInRow(rows[identityRow], "D");
+  if (!name || name.toLocaleUpperCase("pt-BR") === "NOME:") {
+    throw new Error("A linha de identificação foi encontrada, mas o nome do agente está vazio. Preencha o campo de nome na planilha.");
+  }
+
+  const attributeRows = {
+    agi: findRowIndex(rows, [["A", "AGI"]], "atributo Agilidade"),
+    for: findRowIndex(rows, [["A", "FOR"]], "atributo Força"),
+    int: findRowIndex(rows, [["A", "INT"]], "atributo Intelecto"),
+    pre: findRowIndex(rows, [["A", "PRE"]], "atributo Presença"),
+    vig: findRowIndex(rows, [["A", "VIG"]], "atributo Vigor"),
+  };
 
   const skills: Skill[] = [];
-  for (let row = 10; row <= 37; row += 1) {
-    const skillName = cell(rows, `AA${row}`);
-    const raw = cell(rows, `AG${row}`).replace(",", ".");
+  for (let offset = 1; offset <= 28; offset += 1) {
+    const row = rows[skillsHeaderRow + offset];
+    if (!row) break;
+    const skillName = valueInRow(row, "AA");
+    const raw = valueInRow(row, "AG").replace(",", ".");
     const value = Number.parseFloat(raw);
     if (skillName && Number.isFinite(value)) skills.push({ name: skillName, value });
   }
   skills.sort((a, b) => b.value - a.value);
 
+  const resourceValueRow = resourceHeaderRow + 1;
+  const combatValueRow = combatHeaderRow + 1;
+  const classRow = findRowIndex(rows, [["H", "CLASSE:"]], "classe");
+  const rank = valueInRow(rows[identityRow], "P");
+  const nex = valueInRow(rows[nexRow + 1], "T");
+  const pm = valueInRow(rows[pmRow], "X");
+  const pp = valueInRow(rows[ppRow], "X");
+
   return {
     name,
-    className: cell(rows, "J3") || "Classe não definida",
-    origin: cell(rows, "D4") || "Origem não definida",
-    path: cell(rows, "J4"),
-    rank: cell(rows, "P3"),
-    nex: cell(rows, "T4"),
-    pm: cell(rows, "X3"),
-    pp: cell(rows, "X4"),
+    className: valueInRow(rows[classRow], "J") || "Classe não definida",
+    origin: valueInRow(rows[originRow], "D") || "Origem não definida",
+    path: valueInRow(rows[originRow], "J"),
+    rank,
+    nex,
+    pm,
+    pp,
     resources: {
-      hp: { current: numberCell(rows, "M9"), max: numberCell(rows, "Q9") },
-      san: { current: numberCell(rows, "F9"), max: numberCell(rows, "J9") },
-      pe: { current: numberCell(rows, "T9"), max: numberCell(rows, "X9") },
+      hp: {
+        current: numberInRow(rows, resourceValueRow, "M", "M9", "PV atual"),
+        max: numberInRow(rows, resourceValueRow, "Q", "Q9", "PV máximo"),
+      },
+      san: {
+        current: numberInRow(rows, resourceValueRow, "F", "F9", "Sanidade atual"),
+        max: numberInRow(rows, resourceValueRow, "J", "J9", "Sanidade máxima"),
+      },
+      pe: {
+        current: numberInRow(rows, resourceValueRow, "T", "T9", "PE atual"),
+        max: numberInRow(rows, resourceValueRow, "X", "X9", "PE máximo"),
+      },
     },
     attributes: {
-      agi: numberCell(rows, "C8"),
-      for: numberCell(rows, "C10"),
-      int: numberCell(rows, "C12"),
-      pre: numberCell(rows, "C14"),
-      vig: numberCell(rows, "C16"),
+      agi: numberInRow(rows, attributeRows.agi, "C", "C8", "Agilidade"),
+      for: numberInRow(rows, attributeRows.for, "C", "C10", "Força"),
+      int: numberInRow(rows, attributeRows.int, "C", "C12", "Intelecto"),
+      pre: numberInRow(rows, attributeRows.pre, "C", "C14", "Presença"),
+      vig: numberInRow(rows, attributeRows.vig, "C", "C16", "Vigor"),
     },
     combat: {
-      defense: cell(rows, "F16") || "—",
-      dodge: cell(rows, "J16") || "—",
-      block: cell(rows, "L16") || "—",
+      defense: valueInRow(rows[combatValueRow], "F") || "—",
+      dodge: valueInRow(rows[combatValueRow], "J") || "—",
+      block: valueInRow(rows[combatValueRow], "L") || "—",
     },
     skills: skills.slice(0, 8),
     refreshedAt: Date.now(),
@@ -313,7 +380,7 @@ async function fetchGvizJsonp(link: SheetLink): Promise<string[][]> {
 }
 
 async function fetchAgent(link: SheetLink): Promise<AgentSheet> {
-  let csvFailure: unknown;
+  let csv: string;
 
   try {
     const response = await fetch(csvUrl(link), { cache: "no-store" });
@@ -321,24 +388,28 @@ async function fetchAgent(link: SheetLink): Promise<AgentSheet> {
       throw new Error("O Google Sheets respondeu com o erro HTTP " + response.status + ".");
     }
 
-    const csv = await response.text();
+    csv = await response.text();
     if (!csv || csv.includes("accounts.google.com") || csv.trimStart().startsWith("<!DOCTYPE")) {
       throw new Error("A planilha não está pública para leitura. Ative: Compartilhar → Acesso geral → Qualquer pessoa com o link → Leitor.");
     }
-
-    return parseAgent(parseCsv(csv));
-  } catch (error) {
-    csvFailure = error;
+  } catch (csvRequestError) {
+    // JSONP is only a network/CORS fallback. Parsing errors must remain visible
+    // and must not be disguised as a Google script-loading failure.
+    try {
+      return parseAgent(await fetchGvizJsonp(link));
+    } catch (jsonError) {
+      const first = csvRequestError instanceof Error
+        ? csvRequestError.message
+        : "falha na exportação CSV";
+      const second = jsonError instanceof Error
+        ? jsonError.message
+        : "falha na consulta alternativa";
+      throw new Error("Leitura CSV indisponível: " + first + " | Leitura alternativa indisponível: " + second);
+    }
   }
 
-  try {
-    // JSONP is a CORS-independent fallback for the Owlbear extension frame.
-    return parseAgent(await fetchGvizJsonp(link));
-  } catch (jsonError) {
-    const first = csvFailure instanceof Error ? csvFailure.message : "falha na exportação CSV";
-    const second = jsonError instanceof Error ? jsonError.message : "falha na consulta alternativa";
-    throw new Error("Leitura CSV: " + first + " | Leitura alternativa: " + second);
-  }
+  // CSV was fetched successfully; report structural/data errors directly.
+  return parseAgent(parseCsv(csv));
 }
 
 async function getStoredLinks(): Promise<SheetLink[]> {
