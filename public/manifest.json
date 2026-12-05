@@ -3,11 +3,11 @@
   "version": "1.0.0",
   "manifest_version": 1,
   "description": "Visualize as fichas dos agentes diretamente no Owlbear Rodeo.",
-  "icon": "/icon.svg",
+  "icon": "/Projeto-Painel-de-Mestre/icon.svg",
   "action": {
     "title": "Painel de Mestre",
-    "icon": "/icon.svg",
-    "popover": "/",
+    "icon": "/Projeto-Painel-de-Mestre/icon.svg",
+    "popover": "/Projeto-Painel-de-Mestre/",
     "height": 760,
     "width": 720
   },
