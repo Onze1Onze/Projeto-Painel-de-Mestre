@@ -449,12 +449,19 @@ function renderCard(state: SheetState): string {
   const resources = data
     ? `<div class="card-resources">${resourceBar("PV", data.resources.hp, "hp")}${resourceBar("SAN", data.resources.san, "san")}${resourceBar("PE", data.resources.pe, "pe")}</div>`
     : "";
+  const attributes: [string, number][] = data
+    ? [["AGI", data.attributes.agi], ["FOR", data.attributes.for], ["INT", data.attributes.int], ["PRE", data.attributes.pre], ["VIG", data.attributes.vig]]
+    : [];
+  const attributesHtml = data
+    ? `<div class="card-attributes">${attributes.map(([label, value]) => `<div class="card-attribute"><span>${label}</span><strong>${displayNumber(value)}</strong></div>`).join("")}</div>`
+    : "";
 
   return `
     <article class="agent-card ${selectedId === state.link.id ? "selected" : ""}" data-open="${escapeHtml(state.link.id)}" tabindex="0" role="button" aria-label="Abrir ficha ${escapeHtml(data?.name || "do agente")}">
       <div class="avatar">${escapeHtml(initials)}</div>
       <div class="card-main">${identity}</div>
       ${resources}
+      ${attributesHtml}
       <div class="card-actions">
         <button class="icon-button refresh-button" data-refresh="${escapeHtml(state.link.id)}" title="Atualizar ficha" aria-label="Atualizar ficha"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6.1 6.1 0 0 0-10.6-2L4 7.5M4 4.5v3h3M4 12a6.1 6.1 0 0 0 10.6 2L16 12.5m0 3v-3h-3"/></svg></button>
         <button class="icon-button remove-button" data-remove="${escapeHtml(state.link.id)}" title="Remover ficha" aria-label="Remover ficha"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
@@ -498,7 +505,18 @@ function render(): void {
   }
 
   const active = selectedId ? states.get(selectedId) : undefined;
-  const loadedCount = [...states.values()].filter((item) => item.data).length;
+  const stateList = [...states.values()];
+  const loadedCount = stateList.filter((item) => item.data).length;
+  const failedCount = stateList.filter((item) => Boolean(item.error)).length;
+  const loadingCount = stateList.filter((item) => item.loading).length;
+  const syncLabel = failedCount
+    ? (failedCount === 1 ? "1 ficha com erro" : failedCount + " fichas com erro")
+    : loadingCount
+      ? (loadingCount === 1 ? "1 ficha atualizando" : loadingCount + " fichas atualizando")
+      : links.length
+        ? loadedCount + "/" + links.length + " fichas sincronizadas"
+        : "Nenhuma ficha cadastrada";
+  const syncIndicator = failedCount ? "error" : loadingCount ? "loading" : "ok";
   const content = active ? renderDetail(active) : `
     <section class="list-view">
       ${formOpen ? `<form id="add-form" class="add-form"><label for="sheet-url">Link da planilha</label><div class="input-row"><input id="sheet-url" name="url" type="url" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="url" required /><button class="primary-button" type="submit">Adicionar</button></div><p>A planilha precisa permitir leitura para qualquer pessoa com o link.</p><div id="form-error" class="form-error"></div></form>` : ""}
@@ -513,7 +531,7 @@ function render(): void {
         <div class="header-actions">${!active && links.length ? `<button class="icon-button header-refresh" data-refresh-all title="Atualizar todas" aria-label="Atualizar todas"><svg viewBox="0 0 20 20"><path d="M16 8a6.1 6.1 0 0 0-10.6-2L4 7.5M4 4.5v3h3M4 12a6.1 6.1 0 0 0 10.6 2L16 12.5m0 3v-3h-3"/></svg></button>` : ""}${!active ? `<button class="primary-button add-button" data-add>＋ <span>Adicionar</span></button>` : ""}</div>
       </header>
       <div class="content">${content}</div>
-      <footer class="app-footer"><span class="live-dot"></span><span>Dados sincronizados com as planilhas</span><span class="footer-count">${links.length} ${links.length === 1 ? "ficha" : "fichas"}</span></footer>
+      <footer class="app-footer"><span class="live-dot ${syncIndicator}"></span><span>${syncLabel}</span><span class="footer-count">${links.length} ${links.length === 1 ? "ficha" : "fichas"}</span></footer>
     </main>
     <div id="toast" class="toast" role="status"></div>`;
 
